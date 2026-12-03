@@ -164,6 +164,7 @@ export function getQuote(symbol) {
   const seed = baseline(lookup);
   const market = mainland ? [mainland.exchange, "CNY"]
     : symbol.endsWith(".HK") ? ["HKEX", "HKD"]
+    : /\.(SH|SS|SZ)$/.test(symbol) ? [symbol.endsWith(".SZ") ? "SZSE" : "SSE", "CNY"]
     : ["模拟市场", "USD"];
   const mockPrice = round(20 + (seed % 48000) / 100);
   const quote = Object.hasOwn(listings, lookup) ? listings[lookup] : {

@@ -98,4 +98,6 @@ test("uses the board-specific limit and keeps the former 5% ST band as a labeled
   }
   const index = await (await request("/api/quote?symbol=399001.SZ")).json();
   assert.equal(index.analysis.aShare, null);
+  assert.equal(index.exchange, "SZSE");
+  assert.equal(index.currency, "CNY");
 });
