@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="输入股票代码，查看模拟报价与价格走势。">
+    <meta name="description" content="查询模拟行情、七维规则评分和 A 股交易规则。">
     <meta name="theme-color" content="#0b111b">
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/styles.css">
@@ -24,7 +24,7 @@
       <section class="intro" aria-labelledby="page-title">
         <div>
           <h1 id="page-title">股票行情</h1>
-          <p>输入股票代码，查看报价、价格走势与成交量。</p>
+          <p>查询模拟报价、七维评分与 A 股交易透视。</p>
         </div>
         <span class="demo-mode"><i></i> 模拟行情</span>
       </section>
@@ -34,7 +34,7 @@
           <div class="form-controls">
             <div class="input-wrap">
               <span class="search-icon" aria-hidden="true"></span>
-              <input id="symbol" value="AAPL" placeholder="例如 AAPL 或 600519.SH" autocomplete="off"
+              <input id="symbol" value="600519.SH" placeholder="例如 600519.SH 或 AAPL" autocomplete="off"
                 spellcheck="false" maxlength="24" required aria-describedby="search-feedback">
             </div>
             <button class="submit" id="search-submit" type="submit">查询行情</button>
@@ -43,11 +43,15 @@
         </form>
         <div class="quick-picks" aria-label="示例股票">
           <span>快速查询</span>
+          <button type="button" data-symbol="600519.SH">600519.SH</button>
+          <button type="button" data-symbol="688981.SH">688981.SH</button>
+          <button type="button" data-symbol="300750.SZ">300750.SZ</button>
+          <button type="button" data-symbol="920001.BJ">北交所样本</button>
+          <button type="button" data-symbol="STDEMO.SH">ST 样本</button>
           <button type="button" data-symbol="AAPL">AAPL</button>
           <button type="button" data-symbol="NVDA">NVDA</button>
           <button type="button" data-symbol="MSFT">MSFT</button>
           <button type="button" data-symbol="0700.HK">0700.HK</button>
-          <button type="button" data-symbol="600519.SH">600519.SH</button>
         </div>
       </section>
       <p id="query-status" class="sr-only" role="status"></p>
@@ -95,6 +99,90 @@
             <time id="as-of">—</time>
           </div>
         </aside>
+      </section>
+      <section class="analysis-section" id="analysis-section" aria-labelledby="analysis-title" hidden>
+        <div class="section-heading">
+          <h2 id="analysis-title">七维规则评分</h2>
+          <p>规则演示 · 使用模拟行情与样本指标</p>
+        </div>
+        <div class="analysis-grid">
+          <article class="panel analysis-panel" aria-labelledby="dimension-title">
+            <div class="score-header">
+              <div>
+                <h3 id="dimension-title">综合评分</h3>
+                <div class="score-value"><strong id="total-score">—</strong><span>/ 100</span></div>
+              </div>
+              <span class="rating" id="rating">—</span>
+            </div>
+            <div class="score-axis" aria-hidden="true"><span>−100</span><span>0</span><span>+100</span></div>
+            <meter id="total-meter" class="total-meter" min="-100" max="100" value="0" aria-label="综合评分"></meter>
+            <ul id="dimensions" class="dimension-list"></ul>
+          </article>
+          <div class="analysis-stack">
+            <article class="panel analysis-panel" aria-labelledby="debate-title">
+              <h3 id="debate-title">多空辩论</h3>
+              <div class="debate-side">
+                <h4 class="up-text">多方</h4>
+                <ul id="bull-case"></ul>
+              </div>
+              <div class="debate-side">
+                <h4 class="down-text">空方</h4>
+                <ul id="bear-case"></ul>
+              </div>
+            </article>
+            <article class="panel analysis-panel" aria-labelledby="reference-title">
+              <h3 id="reference-title">条件化买卖参考</h3>
+              <p class="reference-status" id="reference-status"></p>
+              <dl class="reference-list">
+                <div><dt>买入观察</dt><dd id="buy-reference"></dd></div>
+                <div><dt>卖出观察</dt><dd id="sell-reference"></dd></div>
+              </dl>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section class="analysis-section" id="ashare-section" aria-labelledby="ashare-title" hidden>
+        <div class="section-heading">
+          <h2 id="ashare-title">A 股特色透视</h2>
+          <p id="ashare-board"></p>
+        </div>
+        <div class="market-grid">
+          <article class="panel analysis-panel" aria-labelledby="limits-title">
+            <div class="card-title"><h3 id="limits-title">涨跌停价</h3><span class="rate-tag" id="limit-rate"></span></div>
+            <dl class="pair">
+              <div><dt>涨停价</dt><dd id="limit-up" class="up-text"></dd></div>
+              <div><dt>跌停价</dt><dd id="limit-down" class="down-text"></dd></div>
+            </dl>
+            <p id="historical-limits" class="panel-note" hidden></p>
+            <p class="panel-note">按前收价与常规交易日规则测算，上市初期等特殊情形另按交易所规则。</p>
+          </article>
+          <article class="panel analysis-panel" aria-labelledby="rotation-title">
+            <h3 id="rotation-title">板块轮动位置</h3>
+            <p class="market-highlight" id="sector-label"></p>
+            <dl class="pair">
+              <div><dt>样本板块排名</dt><dd id="sector-rank"></dd></div>
+              <div><dt>近 5 日涨跌</dt><dd id="sector-change"></dd></div>
+            </dl>
+          </article>
+          <article class="panel analysis-panel" aria-labelledby="seats-title">
+            <h3 id="seats-title">龙虎榜热钱</h3>
+            <p class="market-highlight" id="seat-net"></p>
+            <table class="market-table">
+              <thead><tr><th scope="col">模拟席位</th><th scope="col">买入</th><th scope="col">卖出</th><th scope="col">净额</th></tr></thead>
+              <tbody id="seat-rows"></tbody>
+            </table>
+            <p class="panel-note" id="seat-date"></p>
+          </article>
+          <article class="panel analysis-panel" aria-labelledby="unlock-title">
+            <h3 id="unlock-title">限售解禁日程</h3>
+            <table class="market-table unlock-table">
+              <thead><tr><th scope="col">模拟日期</th><th scope="col">占样本总股本</th></tr></thead>
+              <tbody id="unlock-rows"></tbody>
+            </table>
+            <p class="panel-note">用模拟日程观察潜在流通盘变化。</p>
+          </article>
+        </div>
+        <p class="settlement-note"><strong>T+1</strong><span id="settlement"></span></p>
       </section>
       <footer class="footer">
         <span>行情镜 <span class="brand-en">Stock Lens</span></span>

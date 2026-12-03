@@ -106,7 +106,82 @@ function renderQuote() {
   text("as-of", quote.asOf);
   byId("as-of").dateTime = quote.asOf;
   for (const button of quickPicks) button.setAttribute("aria-pressed", String(button.dataset.symbol === quote.symbol));
+  renderAnalysis(quote.analysis);
   updateChart();
+}
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function signedNumber(value, digits = 0) {
+  const prefix = value > 0 ? "+" : value < 0 ? "−" : "";
+  return prefix + Math.abs(value).toFixed(digits);
+}
+
+function tone(value) {
+  return value > 0 ? "up-text" : value < 0 ? "down-text" : "";
+}
+
+function renderAnalysis(analysis) {
+  const { score, rating, dimensions, debate, reference, aShare } = analysis;
+  byId("analysis-section").hidden = false;
+  text("total-score", signedNumber(score));
+  byId("total-score").className = tone(score);
+  text("rating", rating);
+  byId("rating").className = `rating ${tone(score)}`;
+  byId("total-meter").value = score;
+  byId("dimensions").replaceChildren(...dimensions.map(({ label, score: value, evidence }) => {
+    const row = element("li", undefined, "dimension-row");
+    row.append(element("strong", label), element("span", evidence, "dimension-evidence"),
+      element("span", value === null ? "—" : signedNumber(value), `dimension-value ${tone(value)}`));
+    return row;
+  }));
+  byId("bull-case").replaceChildren(...debate.bull.map((point) => element("li", point)));
+  byId("bear-case").replaceChildren(...debate.bear.map((point) => element("li", point)));
+  const { resistance, support, volumeFloor, buySignal, sellSignal } = reference;
+  const state = sellSignal ? "样本触发卖出观察" : buySignal ? "样本触发买入观察" : "样本处于观望区间";
+  text("reference-status", state);
+  byId("reference-status").className = `reference-status ${tone(sellSignal ? -1 : buySignal ? 1 : 0)}`;
+  text("buy-reference", `收盘突破 ${formatPrice.format(resistance)} ${quote.currency}，成交量达到 ${formatVolume.format(volumeFloor)}，且评分 ≥ +25。`);
+  text("sell-reference", `收盘跌破 ${formatPrice.format(support)} ${quote.currency}，或评分 ≤ −25。`);
+  renderMainland(aShare);
+}
+
+function tableRow(...values) {
+  const row = element("tr");
+  row.append(...values.map((value) => element("td", value)));
+  return row;
+}
+
+function renderMainland(aShare) {
+  byId("ashare-section").hidden = !aShare;
+  if (!aShare) return;
+  const { board, riskWarning, limits, historicalLimits, sector, dragonTiger, unlocks, settlement } = aShare;
+  text("ashare-board", riskWarning ? `${board} · 风险警示情景` : `${board} · 模拟样本`);
+  text("limit-rate", `±${limits.rate}%`);
+  text("limit-up", formatPrice.format(limits.up));
+  text("limit-down", formatPrice.format(limits.down));
+  byId("historical-limits").hidden = !historicalLimits;
+  if (historicalLimits) {
+    text("historical-limits", `旧规则 ±${historicalLimits.rate}% 对照 · 涨停 ${formatPrice.format(historicalLimits.up)}，跌停 ${formatPrice.format(historicalLimits.down)}。`);
+  }
+  text("sector-label", `${sector.name} · ${sector.stage}`);
+  text("sector-rank", `${sector.rank} / ${sector.total}`);
+  byId("sector-rank").title = `上一比较期为第 ${sector.previousRank} 名`;
+  text("sector-change", `${signedNumber(sector.recent, 2)}%`);
+  byId("sector-change").className = tone(sector.recent);
+  text("seat-net", `模拟净额 ${signedNumber(dragonTiger.net, 2)} 百万元`);
+  byId("seat-net").className = `market-highlight ${tone(dragonTiger.net)}`;
+  text("seat-date", `${dragonTiger.date} · 金额单位为百万元`);
+  byId("seat-rows").replaceChildren(...dragonTiger.seats.map(({ name, buy, sell, net }) =>
+    tableRow(name, formatPrice.format(buy), formatPrice.format(sell), signedNumber(net, 2))));
+  byId("unlock-rows").replaceChildren(...unlocks.map(({ date, sharePercent }) =>
+    tableRow(date, `${formatPrice.format(sharePercent)}%`)));
+  text("settlement", settlement);
 }
 
 function updateChart() {
