@@ -101,3 +101,64 @@ test("uses the board-specific limit and keeps the former 5% ST band as a labeled
   assert.equal(index.exchange, "SZSE");
   assert.equal(index.currency, "CNY");
 });
+
+test("returns 160 ordered public candles and a separate public quote without forwarding caller headers", async (testContext) => {
+  const seen = [];
+  const makeItem = (day, close) => ({
+    date: new Date(Date.UTC(2026, 1, day)).toISOString().slice(0, 10),
+    open: String(close - 1), last: String(close), high: String(close + 1), low: String(close - 2),
+    volume: "300", turnover: "1.25",
+  });
+  testContext.mock.method(globalThis, "fetch", async (url, options) => {
+    seen.push(url.pathname);
+    assert.equal(url.origin, "https://api.ashareapi.com");
+    assert.equal(url.searchParams.get("code"), "sh600519");
+    assert.equal(options.redirect, "error");
+    assert.deepEqual(options.headers, { Accept: "application/json" });
+    if (url.pathname.endsWith("/quote")) {
+      return Response.json({ ok: true, data: [makeItem(165, 205), makeItem(164, 203)] });
+    }
+    assert.equal(url.searchParams.get("count"), "160");
+    assert.equal(url.searchParams.get("period"), "day");
+    return Response.json({ ok: true, data: Array.from({ length: 165 }, (_, index) => makeItem(165 - index, 205 - index)) });
+  });
+  const options = { method: "POST", headers: { "Content-Type": "application/json", Cookie: "session=fixture" },
+    body: '{"symbol":"600519.SH"}' };
+  const response = await request("/api/market", options);
+  const quote = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(quote.source, "public");
+  assert.equal(quote.price, 205);
+  assert.equal(quote.previousClose, 203);
+  assert.equal(quote.turnover, 1.25);
+  assert.equal(quote.history.length, 160);
+  assert.equal(quote.history[0].close, 46);
+  assert.equal(quote.history.at(-1).close, 205);
+  assert.equal(quote.analysis, undefined);
+  assert.deepEqual(await (await request("/api/market", options)).json(), quote);
+  assert.deepEqual(seen.sort(), ["/v1/kline", "/v1/quote"]);
+});
+
+test("marks stale or limited public data and never substitutes simulated prices", async (testContext) => {
+  const fake = testContext.mock.method(globalThis, "fetch", async (url) => {
+    if (url.pathname.endsWith("/kline")) return new Response(null, { status: 429 });
+    return Response.json({ ok: true, stale: true, data: [
+      { date: "2026-12-03", open: "10", last: "11", high: "11", low: "10", volume: "100" },
+    ] });
+  });
+  const invalid = await request("/api/market", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: '{"symbol":"https://example.com"}' });
+  assert.equal(invalid.status, 400);
+  assert.equal(fake.mock.callCount(), 0);
+  assert.equal((await request("/api/market?symbol=600519.SH")).status, 405);
+  const response = await request("/api/market", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: '{"symbol":"300750.SZ"}' });
+  const data = await response.json();
+  assert.equal(data.quoteState, "stale");
+  assert.equal(data.historyState, "partial");
+  assert.equal(data.previousClose, null);
+  assert.equal(data.history.length, 1);
+  assert.equal(data.history[0].close, 11);
+  assert.equal(data.source, "public");
+});

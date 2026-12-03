@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="查询模拟行情、七维规则评分和 A 股交易规则。">
+    <meta name="description" content="查询公开市场行情、160 日 K 线，以及模拟规则评分和 A 股交易透视。">
     <meta name="theme-color" content="#0b111b">
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/styles.css">
@@ -24,11 +24,14 @@
       <section class="intro" aria-labelledby="page-title">
         <div>
           <h1 id="page-title">股票行情</h1>
-          <p>查询模拟报价、七维评分与 A 股交易透视。</p>
+          <p>查询公开行情与日 K 线，或切换到 Mock 规则演示。</p>
         </div>
-        <span class="demo-mode"><i></i> 模拟行情</span>
       </section>
       <section class="panel search-panel" aria-label="查询股票">
+        <div class="mode-controls" role="group" aria-label="数据模式">
+          <button type="button" data-mode="public" aria-pressed="true">公开行情</button>
+          <button type="button" data-mode="mock" aria-pressed="false">Mock 演示</button>
+        </div>
         <form id="quote-form" novalidate>
           <label for="symbol">股票代码</label>
           <div class="form-controls">
@@ -46,8 +49,8 @@
           <button type="button" data-symbol="600519.SH">600519.SH</button>
           <button type="button" data-symbol="688981.SH">688981.SH</button>
           <button type="button" data-symbol="300750.SZ">300750.SZ</button>
-          <button type="button" data-symbol="920001.BJ">北交所样本</button>
-          <button type="button" data-symbol="STDEMO.SH">ST 样本</button>
+          <button type="button" data-symbol="920001.BJ">920001.BJ</button>
+          <button type="button" data-symbol="STDEMO.SH" data-mock-only hidden>ST 样本</button>
           <button type="button" data-symbol="AAPL">AAPL</button>
           <button type="button" data-symbol="NVDA">NVDA</button>
           <button type="button" data-symbol="MSFT">MSFT</button>
@@ -55,6 +58,7 @@
         </div>
       </section>
       <p id="query-status" class="sr-only" role="status"></p>
+      <p id="market-message" class="market-message" role="status" hidden></p>
       <section id="quote-layout" class="quote-layout" aria-label="行情结果" aria-busy="true">
         <article class="panel chart-panel" aria-labelledby="company">
           <div class="quote-header">
@@ -69,18 +73,20 @@
             <span id="change" class="change">—</span>
           </div>
           <div class="chart-head">
-            <h3>收盘价走势</h3>
+            <h3 id="chart-title">日 K 线 · 前复权</h3>
             <div class="ranges" role="group" aria-label="走势时间范围">
-              <button type="button" data-range="7" aria-pressed="false">7 日</button>
-              <button type="button" data-range="14" aria-pressed="false">14 日</button>
-              <button type="button" data-range="30" aria-pressed="true">30 日</button>
+              <button type="button" data-range="20" aria-pressed="false">20 日</button>
+              <button type="button" data-range="60" aria-pressed="false">60 日</button>
+              <button type="button" data-range="160" aria-pressed="true">160 日</button>
             </div>
           </div>
           <figure class="chart-figure">
             <div class="chart-wrap">
-              <canvas id="chart" tabindex="0" aria-label="收盘价走势。用左右方向键逐日查看数据。"></canvas>
+              <canvas id="chart" tabindex="0" aria-label="价格走势。用左右方向键逐日查看数据。"></canvas>
+              <p id="chart-empty" class="chart-empty" hidden></p>
               <div id="chart-tooltip" class="tooltip" aria-hidden="true" hidden></div>
             </div>
+            <p class="panel-note" id="chart-window" hidden></p>
             <figcaption id="chart-summary" class="sr-only"></figcaption>
             <span id="chart-live" class="sr-only" aria-live="polite"></span>
           </figure>
@@ -91,13 +97,15 @@
             <div><dt>开盘价</dt><dd id="open">—</dd></div>
             <div><dt>最高价</dt><dd id="high">—</dd></div>
             <div><dt>最低价</dt><dd id="low">—</dd></div>
-            <div><dt>昨收价</dt><dd id="previous-close">—</dd></div>
-            <div><dt>成交量</dt><dd id="volume">—</dd></div>
+            <div><dt id="previous-label">前一交易日收盘</dt><dd id="previous-close">—</dd></div>
+            <div><dt id="volume-label">成交量（手）</dt><dd id="volume">—</dd></div>
+            <div id="turnover-row"><dt>换手率</dt><dd id="turnover">—</dd></div>
           </dl>
           <div class="snapshot">
-            <span>样本日期</span>
+            <span id="date-label">行情日期</span>
             <time id="as-of">—</time>
           </div>
+          <p id="market-source" class="panel-note">A 股数据 API · 免费档约 5 分钟更新</p>
         </aside>
       </section>
       <section class="analysis-section" id="analysis-section" aria-labelledby="analysis-title" hidden>
@@ -186,7 +194,7 @@
       </section>
       <footer class="footer">
         <span>行情镜 <span class="brand-en">Stock Lens</span></span>
-        <span>数据来源 · 模拟样本</span>
+        <span id="footer-source">数据来源 · A 股数据 API</span>
       </footer>
     </main>
   </body>

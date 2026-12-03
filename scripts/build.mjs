@@ -15,7 +15,7 @@ const [api, quotes] = await Promise.all([
   readFile(new URL("backend/api.mjs", root), "utf8"),
   readFile(new URL("backend/quotes.mjs", root), "utf8"),
 ]);
-const backend = quotes + "\n" + api.replace('import { getQuote } from "./quotes.mjs";', "");
+const backend = quotes + "\n" + api.replace('import { getPublicQuote, getQuote } from "./quotes.mjs";', "");
 const worker = `${backend}
 const assets = ${JSON.stringify(assets)};
 

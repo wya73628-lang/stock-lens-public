@@ -202,3 +202,119 @@ export function getQuote(symbol) {
   };
   return { ...snapshot, analysis: scoreQuote(snapshot, seed, mainland) };
 }
+
+const publicMarketOrigin = "https://api.ashareapi.com";
+const publicMarketCache = new Map();
+const publicMarketRefreshMs = 300_000;
+
+function publicSymbol(symbol) {
+  const mainland = mainlandMarket(symbol);
+  if (mainland && /^\d{6}$/.test(mainland.code)) {
+    const canonical = `${mainland.code}.${mainland.suffix}`;
+    return {
+      symbol: canonical,
+      providerCode: mainland.suffix.toLowerCase() + mainland.code,
+      exchange: mainland.exchange,
+      currency: "CNY",
+      name: mainland.suffix !== "BJ" ? listings[canonical]?.name ?? canonical : canonical,
+    };
+  }
+  if (/^\d{4,5}\.HK$/.test(symbol)) {
+    const code = symbol.split(".")[0];
+    const canonical = `${code.padStart(4, "0")}.HK`;
+    return { symbol: canonical, providerCode: "hk" + code.padStart(5, "0"),
+      exchange: "HKEX", currency: "HKD", name: listings[canonical]?.name ?? canonical };
+  }
+  if (/^[A-Z]{1,5}(?:\.US)?$/.test(symbol)) {
+    const code = symbol.replace(/\.US$/, "");
+    return { symbol: code, providerCode: "us" + code,
+      exchange: "美股", currency: "USD", name: listings[code]?.name ?? code };
+  }
+  return null;
+}
+
+function marketNumber(value) {
+  if (typeof value === "string" && value.trim() !== "") value = Number(value);
+  return Number.isFinite(value) ? value : null;
+}
+
+function marketBars(result) {
+  if (!Array.isArray(result.items)) return [];
+  const dates = new Map();
+  for (const item of result.items) {
+    if (!item || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
+    const open = marketNumber(item.open);
+    const close = marketNumber(item.last);
+    const high = marketNumber(item.high);
+    const low = marketNumber(item.low);
+    if ([open, close, high, low].some((price) => price === null || price <= 0)) continue;
+    if (high < Math.max(open, close) || low > Math.min(open, close)) continue;
+    dates.set(item.date, { date: item.date, open, close, high, low,
+      volume: marketNumber(item.volume), turnover: marketNumber(item.turnover) });
+  }
+  return [...dates.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+async function fetchMarketSection(endpoint, providerCode, options) {
+  const url = new URL(`/v1/${endpoint}`, publicMarketOrigin);
+  url.search = new URLSearchParams({ code: providerCode, ...options });
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 429) return { state: "limited" };
+    if (!response.ok) return { state: "unavailable" };
+    if (Number(response.headers.get("Content-Length")) > 262144) return { state: "unavailable" };
+    const body = await response.text();
+    if (body.length > 262144) return { state: "unavailable" };
+    const envelope = JSON.parse(body);
+    if (envelope.ok !== true || !Array.isArray(envelope.data)) return { state: "unavailable" };
+    return {
+      state: envelope.data.length ? "ok" : "empty",
+      items: envelope.data,
+      stale: envelope.stale === true || envelope.degraded === true,
+    };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
+
+function publicMarketSection(endpoint, providerCode, options = {}) {
+  const entryId = `${endpoint}/${providerCode}`;
+  const existing = publicMarketCache.get(entryId);
+  if (existing && existing.until > Date.now()) return existing.result;
+  if (existing) publicMarketCache.delete(entryId);
+  if (publicMarketCache.size >= 96) publicMarketCache.delete(publicMarketCache.keys().next().value);
+  const entry = { until: Date.now() + 10_000, result: null };
+  entry.result = fetchMarketSection(endpoint, providerCode, options).then((result) => {
+    entry.until = Date.now() + (result.state === "ok" && !result.stale ? publicMarketRefreshMs : 60_000);
+    return result;
+  });
+  publicMarketCache.set(entryId, entry);
+  return entry.result;
+}
+
+export async function getPublicQuote(input) {
+  const instrument = publicSymbol(input);
+  if (!instrument) return null;
+  const { symbol, providerCode, exchange, currency, name } = instrument;
+  const latest = await publicMarketSection("quote", providerCode);
+  const history = await publicMarketSection("kline", providerCode, { period: "day", count: 160 });
+  const quoteBars = marketBars(latest);
+  const current = quoteBars.at(-1);
+  const prior = quoteBars.at(-2);
+  const historyBars = marketBars(history).slice(-160);
+  const change = current && prior ? round(current.close - prior.close) : null;
+  return {
+    symbol, name, exchange, currency, source: "public", provider: "A 股数据 API",
+    price: current?.close ?? null, open: current?.open ?? null, high: current?.high ?? null, low: current?.low ?? null,
+    previousClose: prior?.close ?? null, change, changePercent: change !== null ? round(change / prior.close * 100) : null,
+    volume: current?.volume ?? null, turnover: current?.turnover ?? null, asOf: current?.date ?? null,
+    history: historyBars.length ? historyBars : quoteBars.slice(-30),
+    quoteState: current ? (latest.stale ? "stale" : "ok") : latest.state === "ok" ? "empty" : latest.state,
+    historyState: historyBars.length ? (history.stale ? "stale" : "ok")
+      : quoteBars.length ? "partial" : history.state === "ok" ? "empty" : history.state,
+  };
+}

@@ -1,4 +1,4 @@
-import { getQuote } from "./quotes.mjs";
+import { getPublicQuote, getQuote } from "./quotes.mjs";
 
 const safeHeaders = {
   "Referrer-Policy": "no-referrer",
@@ -39,6 +39,15 @@ async function readPostedSymbol(request) {
 export async function handleApi(request) {
   const url = new URL(request.url);
   const isQuote = url.pathname === "/api/quote";
+  if (url.pathname === "/api/market") {
+    if (request.method !== "POST") {
+      return json({ error: "公开行情查询仅接受 POST 请求。" }, 405, { Allow: "POST" });
+    }
+    const input = await readPostedSymbol(request);
+    if (input instanceof Response) return input;
+    const market = await getPublicQuote(input.trim().toUpperCase());
+    return market ? json(market) : json({ error: "请输入可查询的公开市场股票代码，例如 600519.SH 或 AAPL。" }, 400);
+  }
   if (request.method !== "GET" && !(isQuote && request.method === "POST")) {
     const allow = isQuote ? "GET, POST" : "GET";
     return json({ error: "此接口不支持该请求方式。" }, 405, { Allow: allow });

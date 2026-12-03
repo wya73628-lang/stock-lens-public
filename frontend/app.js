@@ -10,13 +10,15 @@ const canvas = byId("chart");
 const tooltip = byId("chart-tooltip");
 const chartLive = byId("chart-live");
 const quickPicks = [...document.querySelectorAll("[data-symbol]")];
+const modes = [...document.querySelectorAll("[data-mode]")];
 const ranges = [...document.querySelectorAll("[data-range]")];
 const formatPrice = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatVolume = new Intl.NumberFormat("zh-CN");
 
 let pending;
 let quote;
-let days = 30;
+let mode;
+let days;
 let points = [];
 let highlighted = null;
 let plot;
@@ -49,11 +51,11 @@ async function query(value) {
   queryStatus.textContent = symbol ? `正在查询 ${symbol}` : "正在检查股票代码";
 
   try {
-    const response = await fetch("/api/quote", {
+    const response = await fetch(mode === "public" ? "/api/market" : "/api/quote", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ symbol }),
-      signal: AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
+      signal: AbortSignal.any([current.signal, AbortSignal.timeout(18000)]),
     });
     const result = await response.json();
     if (current.signal.aborted) return;
@@ -69,7 +71,7 @@ async function query(value) {
 
     quote = result;
     renderQuote();
-    queryStatus.textContent = `已显示 ${quote.symbol} 的模拟行情`;
+    queryStatus.textContent = `已收到 ${quote.symbol} 的${mode === "public" ? "市场数据响应" : "模拟行情"}`;
   } catch {
     if (current.signal.aborted) return;
     setService(false);
@@ -86,27 +88,91 @@ async function query(value) {
   }
 }
 
+function selectMode(next) {
+  if (mode === next) return;
+  mode = next;
+  quote = null;
+  const isPublic = mode === "public";
+  const availableRanges = isPublic ? [20, 60, 160] : [7, 14, 30];
+  days = availableRanges.at(-1);
+  for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  for (const button of quickPicks) {
+    button.hidden = isPublic && button.hasAttribute("data-mock-only");
+    button.setAttribute("aria-pressed", "false");
+  }
+  ranges.forEach((button, index) => {
+    button.dataset.range = availableRanges[index];
+    button.textContent = `${availableRanges[index]} 日`;
+    button.setAttribute("aria-pressed", String(availableRanges[index] === days));
+  });
+  byId("analysis-section").hidden = true;
+  byId("ashare-section").hidden = true;
+  byId("market-message").hidden = true;
+  byId("turnover-row").hidden = !isPublic;
+  text("chart-title", isPublic ? "日 K 线 · 前复权" : "收盘价走势");
+  text("previous-label", isPublic ? "前一交易日收盘" : "昨收价");
+  text("volume-label", isPublic ? "成交量（源口径）" : "成交量");
+  text("date-label", isPublic ? "行情日期" : "样本日期");
+  text("footer-source", isPublic ? "数据来源 · A 股数据 API" : "数据来源 · 模拟样本");
+  text("market-source", isPublic ? "A 股数据 API · 免费档约 5 分钟更新" : "");
+  text("company", "加载行情");
+  for (const field of ["ticker-mark", "ticker", "exchange", "price", "change", "open", "high", "low", "previous-close", "volume", "turnover", "as-of"]) {
+    text(field, "—");
+  }
+  text("currency", "");
+  byId("change").className = "change";
+  byId("as-of").removeAttribute("datetime");
+  byId("chart-empty").hidden = true;
+  updateChart();
+  query(isPublic && input.value === "STDEMO.SH" ? "600519.SH" : input.value);
+}
+
+function displayNumber(formatter, value) {
+  return Number.isFinite(value) ? formatter.format(value) : "—";
+}
+
+function showMarketState() {
+  const statusByState = {
+    limited: "上游已限流，请稍后重试。",
+    unavailable: "数据源暂时不可用。",
+    empty: "未返回该标的的数据。",
+    stale: "数据源返回的是上次成功获取的数据。",
+    partial: "160 日序列暂不可用，图表展示报价接口提供的近期日线。",
+  };
+  const parts = [["报价", quote.quoteState], ["K 线", quote.historyState]]
+    .filter(([, state]) => Object.hasOwn(statusByState, state))
+    .map(([label, state]) => `${label}：${statusByState[state]}`);
+  const message = byId("market-message");
+  message.textContent = parts.join(" ");
+  message.hidden = !parts.length;
+}
+
 function renderQuote() {
   text("ticker-mark", quote.symbol[0]);
   text("company", quote.name);
   text("ticker", quote.symbol);
   text("exchange", quote.exchange);
-  text("price", formatPrice.format(quote.price));
+  text("price", displayNumber(formatPrice, quote.price));
   text("currency", quote.currency);
   const sign = quote.change > 0 ? "+" : quote.change < 0 ? "−" : "";
   const change = byId("change");
   change.classList.toggle("up", quote.change > 0);
   change.classList.toggle("down", quote.change < 0);
-  change.textContent = `${sign}${formatPrice.format(Math.abs(quote.change))} (${sign}${Math.abs(quote.changePercent).toFixed(2)}%)`;
-  text("open", formatPrice.format(quote.open));
-  text("high", formatPrice.format(quote.high));
-  text("low", formatPrice.format(quote.low));
-  text("previous-close", formatPrice.format(quote.previousClose));
-  text("volume", formatVolume.format(quote.volume));
-  text("as-of", quote.asOf);
-  byId("as-of").dateTime = quote.asOf;
+  change.classList.toggle("cn-color", quote.source === "public" && quote.currency === "CNY");
+  change.textContent = Number.isFinite(quote.change) && Number.isFinite(quote.changePercent)
+    ? `${sign}${formatPrice.format(Math.abs(quote.change))} (${sign}${Math.abs(quote.changePercent).toFixed(2)}%)` : "—";
+  text("open", displayNumber(formatPrice, quote.open));
+  text("high", displayNumber(formatPrice, quote.high));
+  text("low", displayNumber(formatPrice, quote.low));
+  text("previous-close", displayNumber(formatPrice, quote.previousClose));
+  text("volume", displayNumber(formatVolume, quote.volume));
+  text("turnover", Number.isFinite(quote.turnover) ? `${formatPrice.format(quote.turnover)}%` : "—");
+  text("as-of", quote.asOf ?? "—");
+  if (quote.asOf) byId("as-of").dateTime = quote.asOf;
+  else byId("as-of").removeAttribute("datetime");
   for (const button of quickPicks) button.setAttribute("aria-pressed", String(button.dataset.symbol === quote.symbol));
-  renderAnalysis(quote.analysis);
+  if (quote.analysis) renderAnalysis(quote.analysis);
+  if (quote.source === "public") showMarketState();
   updateChart();
 }
 
@@ -190,9 +256,64 @@ function updateChart() {
   if (points.length) {
     const first = points[0];
     const last = points.at(-1);
-    text("chart-summary", `最近 ${days} 个样本交易日。起始收盘价 ${formatPrice.format(first.close)}，最新收盘价 ${formatPrice.format(last.close)} ${quote.currency}。`);
+    text("chart-summary", `共 ${points.length} 个交易日，${first.date} 至 ${last.date}。末日收盘价 ${formatPrice.format(last.close)} ${quote.currency}。`);
+    text("chart-window", `${first.date} 至 ${last.date} · ${points.length} 根日线`);
+  } else {
+    text("chart-summary", "");
+    text("chart-window", "");
   }
+  byId("chart-window").hidden = quote?.source !== "public" || !points.length;
+  const empty = byId("chart-empty");
+  empty.textContent = "暂无可用走势数据";
+  empty.hidden = !quote || !!points.length;
   drawChart();
+}
+
+function drawCandles(context, x, y, chartWidth) {
+  const bodyWidth = Math.max(1, Math.min(12, chartWidth / Math.max(points.length, 2) * .67));
+  const [upColor, downColor] = quote.currency === "CNY" ? ["#fd9ba8", "#64e6b2"] : ["#64e6b2", "#fd9ba8"];
+  for (const [index, point] of points.entries()) {
+    const center = x(index);
+    const top = y(Math.max(point.open, point.close));
+    const height = Math.max(1, y(Math.min(point.open, point.close)) - top);
+    const color = point.close >= point.open ? upColor : downColor;
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(center, y(point.high));
+    context.lineTo(center, y(point.low));
+    context.stroke();
+    context.fillRect(center - bodyWidth / 2, top, bodyWidth, height);
+  }
+}
+
+function drawMockLine(context, x, y, top, bottom, left, right, color) {
+  const fill = context.createLinearGradient(0, top, 0, bottom);
+  fill.addColorStop(0, quote.change < 0 ? "#fd9ba83d" : "#64e6b240");
+  fill.addColorStop(1, "#10192700");
+  const line = new Path2D();
+  points.forEach((point, index) => {
+    if (index === 0) line.moveTo(x(index), y(point.close));
+    else line.lineTo(x(index), y(point.close));
+  });
+  const area = new Path2D(line);
+  area.lineTo(right, bottom);
+  area.lineTo(left, bottom);
+  area.closePath();
+  context.fillStyle = fill;
+  context.fill(area);
+  context.strokeStyle = color;
+  context.lineWidth = 2.3;
+  context.lineJoin = "round";
+  context.lineCap = "round";
+  context.stroke(line);
+}
+
+function pointDescription(point) {
+  const close = formatPrice.format(point.close);
+  if (quote.source !== "public") return `${point.date} · 收盘 ${close} ${quote.currency}`;
+  return `${point.date} · ${quote.currency}\n开 ${formatPrice.format(point.open)}  高 ${formatPrice.format(point.high)}\n低 ${formatPrice.format(point.low)}  收 ${close}`;
 }
 
 function drawChart() {
@@ -214,9 +335,9 @@ function drawChart() {
   const top = 12;
   const stepCount = 4;
   const bottom = height - 27;
-  const prices = points.map((point) => point.close);
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
+  const candles = quote.source === "public";
+  const min = Math.min(...points.map((point) => candles ? point.low : point.close));
+  const max = Math.max(...points.map((point) => candles ? point.high : point.close));
   const span = Math.max(max - min, max * .012);
   const step = span / stepCount;
   const low = min - step * .5;
@@ -225,12 +346,11 @@ function drawChart() {
   context.font = "11px Consolas, monospace";
   const right = width - Math.ceil(context.measureText(label(high)).width) - 12;
   plot = { left, right };
-  const x = (index) => left + index / (points.length - 1) * (right - left);
+  const x = candles
+    ? (index) => left + (index + .5) / points.length * (right - left)
+    : (index) => left + index / Math.max(1, points.length - 1) * (right - left);
   const y = (value) => top + (high - value) / (high - low) * (bottom - top);
   const lineColor = quote.change < 0 ? "#fd9ba8" : "#64e6b2";
-  const fill = context.createLinearGradient(0, top, 0, bottom);
-  fill.addColorStop(0, quote.change < 0 ? "#fd9ba83d" : "#64e6b240");
-  fill.addColorStop(1, "#10192700");
   context.textBaseline = "middle";
   context.textAlign = "left";
   context.fillStyle = "#a1aec3";
@@ -248,29 +368,15 @@ function drawChart() {
   }
   context.setLineDash([]);
 
-  const tickTotal = width < 390 ? 3 : 6;
+  const tickTotal = Math.min(points.length, width < 390 ? 3 : 6);
   for (let tick = 0; tick < tickTotal; tick++) {
-    const index = Math.round(tick * (points.length - 1) / (tickTotal - 1));
+    const index = Math.round(tick * (points.length - 1) / Math.max(1, tickTotal - 1));
     context.textAlign = tick === 0 ? "left" : tick === tickTotal - 1 ? "right" : "center";
     context.fillText(points[index].date.slice(5).replace("-", "/"), x(index), height - 10);
   }
 
-  const line = new Path2D();
-  points.forEach((point, index) => {
-    if (index === 0) line.moveTo(x(index), y(point.close));
-    else line.lineTo(x(index), y(point.close));
-  });
-  const area = new Path2D(line);
-  area.lineTo(right, bottom);
-  area.lineTo(left, bottom);
-  area.closePath();
-  context.fillStyle = fill;
-  context.fill(area);
-  context.strokeStyle = lineColor;
-  context.lineWidth = 2.3;
-  context.lineJoin = "round";
-  context.lineCap = "round";
-  context.stroke(line);
+  if (candles) drawCandles(context, x, y, right - left);
+  else drawMockLine(context, x, y, top, bottom, left, right, lineColor);
 
   const index = highlighted ?? points.length - 1;
   const point = points[index];
@@ -284,11 +390,12 @@ function drawChart() {
     context.moveTo(pointX, top);
     context.lineTo(pointX, bottom);
     context.stroke();
-    tooltip.textContent = `${point.date} · ${label(point.close)} ${quote.currency}`;
+    tooltip.textContent = pointDescription(point);
     tooltip.hidden = false;
     tooltip.style.left = `${Math.max(0, Math.min(pointX + 8, width - tooltip.offsetWidth))}px`;
-    tooltip.style.top = `${Math.max(0, pointY - 35)}px`;
+    tooltip.style.top = `${Math.max(0, pointY - tooltip.offsetHeight - 8)}px`;
   }
+  if (candles) return;
   context.beginPath();
   context.arc(pointX, pointY, 3.6, 0, Math.PI * 2);
   context.fillStyle = lineColor;
@@ -307,6 +414,7 @@ form.addEventListener("submit", (event) => {
 });
 input.addEventListener("input", clearFeedback);
 for (const button of quickPicks) button.addEventListener("click", () => query(button.dataset.symbol));
+for (const button of modes) button.addEventListener("click", () => selectMode(button.dataset.mode));
 for (const button of ranges) {
   button.addEventListener("click", () => {
     days = Number(button.dataset.range);
@@ -330,9 +438,9 @@ canvas.addEventListener("keydown", (event) => {
   const direction = event.key === "ArrowLeft" ? -1 : 1;
   highlighted = highlighted === null ? last : Math.max(0, Math.min(last, highlighted + direction));
   const point = points[highlighted];
-  chartLive.textContent = `${point.date}，${formatPrice.format(point.close)} ${quote.currency}`;
+  chartLive.textContent = pointDescription(point);
   drawChart();
 });
 
 new ResizeObserver(drawChart).observe(canvas);
-query(input.value);
+selectMode("public");
