@@ -39,6 +39,87 @@ function clearFeedback() {
   input.removeAttribute("aria-invalid");
 }
 
+function marketNumber(value) {
+  if (typeof value === "string" && value.trim()) value = Number(value);
+  return Number.isFinite(value) ? value : null;
+}
+
+async function directMarketBars(endpoint, code, signal) {
+  const url = new URL("/v1/" + endpoint, "https://api.ashareapi.com");
+  url.searchParams.set("code", code);
+  if (endpoint === "kline") {
+    url.searchParams.set("period", "day");
+    url.searchParams.set("count", "160");
+  }
+  try {
+    const response = await fetch(url, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      headers: { Accept: "application/json" },
+      signal,
+    });
+    if (response.status === 429) return { state: "limited", bars: [] };
+    if (!response.ok || Number(response.headers.get("Content-Length")) > 262144) return null;
+    const body = await response.text();
+    if (body.length > 262144) return null;
+    const data = JSON.parse(body);
+    if (data.ok !== true || !Array.isArray(data.data)) return null;
+    const byDate = new Map();
+    for (const row of data.data) {
+      if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+      const [open, close, high, low] = [row.open, row.last, row.high, row.low].map(marketNumber);
+      if ([open, close, high, low].some(price => price === null || price <= 0)) continue;
+      if (high < Math.max(open, close) || low > Math.min(open, close)) continue;
+      byDate.set(row.date, {
+        date: row.date, open, close, high, low,
+        volume: marketNumber(row.volume), turnover: marketNumber(row.turnover),
+      });
+    }
+    return {
+      state: data.stale === true || data.degraded === true ? "stale" : "ok",
+      bars: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function tryDirectMarket(result, signal) {
+  const fallback = result.directFallback;
+  if (!fallback || !/^(?:sh\d{6}|sz\d{6}|bj\d{6}|hk\d{5}|us[A-Z]{1,5})$/.test(fallback.code)) return;
+  queryStatus.textContent = "正在尝试直连公开行情源…";
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+  const [latest, history] = await Promise.all([
+    fallback.quote ? directMarketBars("quote", fallback.code, requestSignal) : null,
+    fallback.history ? directMarketBars("kline", fallback.code, requestSignal) : null,
+  ]);
+  if (signal.aborted) return;
+  const current = latest?.bars.at(-1);
+  if (current) {
+    const previousClose = latest.bars.at(-2)?.close ?? null;
+    const change = previousClose === null ? null : current.close - previousClose;
+    Object.assign(result, {
+      price: current.close, open: current.open, high: current.high, low: current.low,
+      volume: current.volume, turnover: current.turnover, asOf: current.date,
+      previousClose, change, changePercent: change === null ? null : change / previousClose * 100,
+      quoteState: latest.state, directQuote: true,
+    });
+  } else if (latest?.state === "limited") {
+    result.quoteState = "limited";
+  }
+  if (history?.bars.length) {
+    result.history = history.bars.slice(-160);
+    result.historyState = history.state;
+    result.directHistory = true;
+  } else if (current && !result.history.length) {
+    result.history = latest.bars.slice(-30);
+    result.historyState = "partial";
+  } else if (history?.state === "limited" && !result.history.length) {
+    result.historyState = "limited";
+  }
+}
+
 async function query(value) {
   const symbol = value.trim().toUpperCase();
   pending?.abort();
@@ -69,6 +150,8 @@ async function query(value) {
       return;
     }
 
+    if (result.source === "public") await tryDirectMarket(result, current.signal);
+    if (current.signal.aborted) return;
     quote = result;
     renderQuote();
     queryStatus.textContent = `已收到 ${quote.symbol} 的${mode === "public" ? "市场数据响应" : "模拟行情"}`;
@@ -143,8 +226,16 @@ function showMarketState() {
     .filter(([, state]) => Object.hasOwn(statusByState, state))
     .map(([label, state]) => `${label}：${statusByState[state]}`);
   const message = byId("market-message");
+  if (quote.price === null && !quote.history.length) parts.push("可切换到上方的「Mock 演示」继续验收查询流程。");
   message.textContent = parts.join(" ");
   message.hidden = !parts.length;
+  const directSections = [
+    quote.directQuote && "报价",
+    (quote.directHistory || (quote.directQuote && quote.historyState === "partial")) && "K 线",
+  ].filter(Boolean);
+  text("market-source", directSections.length
+    ? `A 股数据 API · ${directSections.join("及")}由浏览器直连获取 · 免费档约 5 分钟更新`
+    : "A 股数据 API · 免费档约 5 分钟更新");
 }
 
 function renderQuote() {

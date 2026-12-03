@@ -300,13 +300,17 @@ export async function getPublicQuote(input) {
   const instrument = publicSymbol(input);
   if (!instrument) return null;
   const { symbol, providerCode, exchange, currency, name } = instrument;
-  const latest = await publicMarketSection("quote", providerCode);
-  const history = await publicMarketSection("kline", providerCode, { period: "day", count: 160 });
+  const [latest, history] = await Promise.all([
+    publicMarketSection("quote", providerCode),
+    publicMarketSection("kline", providerCode, { period: "day", count: 160 }),
+  ]);
   const quoteBars = marketBars(latest);
   const current = quoteBars.at(-1);
   const prior = quoteBars.at(-2);
   const historyBars = marketBars(history).slice(-160);
   const change = current && prior ? round(current.close - prior.close) : null;
+  const retryQuote = !current && latest.state !== "limited";
+  const retryHistory = !historyBars.length && history.state !== "limited";
   return {
     symbol, name, exchange, currency, source: "public", provider: "A 股数据 API",
     price: current?.close ?? null, open: current?.open ?? null, high: current?.high ?? null, low: current?.low ?? null,
@@ -316,5 +320,8 @@ export async function getPublicQuote(input) {
     quoteState: current ? (latest.stale ? "stale" : "ok") : latest.state === "ok" ? "empty" : latest.state,
     historyState: historyBars.length ? (history.stale ? "stale" : "ok")
       : quoteBars.length ? "partial" : history.state === "ok" ? "empty" : history.state,
+    ...(retryQuote || retryHistory ? {
+      directFallback: { code: providerCode, quote: retryQuote, history: retryHistory },
+    } : {}),
   };
 }

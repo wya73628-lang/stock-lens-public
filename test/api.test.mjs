@@ -136,6 +136,7 @@ test("returns 160 ordered public candles and a separate public quote without for
   assert.equal(quote.history[0].close, 46);
   assert.equal(quote.history.at(-1).close, 205);
   assert.equal(quote.analysis, undefined);
+  assert.equal(quote.directFallback, undefined);
   assert.deepEqual(await (await request("/api/market", options)).json(), quote);
   assert.deepEqual(seen.sort(), ["/v1/kline", "/v1/quote"]);
 });
@@ -161,4 +162,24 @@ test("marks stale or limited public data and never substitutes simulated prices"
   assert.equal(data.history.length, 1);
   assert.equal(data.history[0].close, 11);
   assert.equal(data.source, "public");
+  assert.equal(data.directFallback, undefined);
+});
+
+test("requests direct browser fallback only for failed sections that are not rate limited", async (testContext) => {
+  testContext.mock.method(globalThis, "fetch", async (url) => {
+    if (url.pathname.endsWith("/kline")) return new Response(null, { status: 429 });
+    throw new Error("Upstream unavailable");
+  });
+  const response = await request("/api/market", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: '{"symbol":"AAPL"}',
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.price, null);
+  assert.deepEqual(data.history, []);
+  assert.equal(data.quoteState, "unavailable");
+  assert.equal(data.historyState, "limited");
+  assert.deepEqual(data.directFallback, { code: "usAAPL", quote: true, history: false });
 });
