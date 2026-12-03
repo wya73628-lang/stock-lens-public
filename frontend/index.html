@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="输入股票代码，查看模拟报价与价格走势。">
+    <meta name="theme-color" content="#0b111b">
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+    <title>行情镜 · Stock Lens</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="frame topbar-inner">
+        <a class="brand" href="/" aria-label="行情镜首页">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>行情镜 <span class="brand-en">Stock Lens</span></span>
+        </a>
+        <span class="status" id="service-status"><i></i><span>连接中</span></span>
+      </div>
+    </header>
+    <main class="frame">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <h1 id="page-title">股票行情</h1>
+          <p>输入股票代码，查看报价、价格走势与成交量。</p>
+        </div>
+        <span class="demo-mode"><i></i> 模拟行情</span>
+      </section>
+      <section class="panel search-panel" aria-label="查询股票">
+        <form id="quote-form" novalidate>
+          <label for="symbol">股票代码</label>
+          <div class="form-controls">
+            <div class="input-wrap">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input id="symbol" value="AAPL" placeholder="例如 AAPL 或 600519.SH" autocomplete="off"
+                spellcheck="false" maxlength="24" required aria-describedby="search-feedback">
+            </div>
+            <button class="submit" id="search-submit" type="submit">查询行情</button>
+          </div>
+          <p id="search-feedback" class="feedback" role="alert" hidden></p>
+        </form>
+        <div class="quick-picks" aria-label="示例股票">
+          <span>快速查询</span>
+          <button type="button" data-symbol="AAPL">AAPL</button>
+          <button type="button" data-symbol="NVDA">NVDA</button>
+          <button type="button" data-symbol="MSFT">MSFT</button>
+          <button type="button" data-symbol="0700.HK">0700.HK</button>
+          <button type="button" data-symbol="600519.SH">600519.SH</button>
+        </div>
+      </section>
+      <p id="query-status" class="sr-only" role="status"></p>
+      <section id="quote-layout" class="quote-layout" aria-label="行情结果" aria-busy="true">
+        <article class="panel chart-panel" aria-labelledby="company">
+          <div class="quote-header">
+            <span id="ticker-mark" class="ticker-mark" aria-hidden="true">–</span>
+            <div>
+              <h2 id="company">加载行情</h2>
+              <div class="ticker-meta"><span id="ticker">—</span><span id="exchange">—</span></div>
+            </div>
+          </div>
+          <div class="price-row">
+            <div class="price"><strong id="price">—</strong><span id="currency"></span></div>
+            <span id="change" class="change">—</span>
+          </div>
+          <div class="chart-head">
+            <h3>收盘价走势</h3>
+            <div class="ranges" role="group" aria-label="走势时间范围">
+              <button type="button" data-range="7" aria-pressed="false">7 日</button>
+              <button type="button" data-range="14" aria-pressed="false">14 日</button>
+              <button type="button" data-range="30" aria-pressed="true">30 日</button>
+            </div>
+          </div>
+          <figure class="chart-figure">
+            <div class="chart-wrap">
+              <canvas id="chart" tabindex="0" aria-label="收盘价走势。用左右方向键逐日查看数据。"></canvas>
+              <div id="chart-tooltip" class="tooltip" aria-hidden="true" hidden></div>
+            </div>
+            <figcaption id="chart-summary" class="sr-only"></figcaption>
+            <span id="chart-live" class="sr-only" aria-live="polite"></span>
+          </figure>
+        </article>
+        <aside class="panel stats-panel" aria-labelledby="stats-title">
+          <h2 id="stats-title">行情明细</h2>
+          <dl>
+            <div><dt>开盘价</dt><dd id="open">—</dd></div>
+            <div><dt>最高价</dt><dd id="high">—</dd></div>
+            <div><dt>最低价</dt><dd id="low">—</dd></div>
+            <div><dt>昨收价</dt><dd id="previous-close">—</dd></div>
+            <div><dt>成交量</dt><dd id="volume">—</dd></div>
+          </dl>
+          <div class="snapshot">
+            <span>样本日期</span>
+            <time id="as-of">—</time>
+          </div>
+        </aside>
+      </section>
+      <footer class="footer">
+        <span>行情镜 <span class="brand-en">Stock Lens</span></span>
+        <span>数据来源 · 模拟样本</span>
+      </footer>
+    </main>
+  </body>
+</html>

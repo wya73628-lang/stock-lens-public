@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+.openai/hosting.json
+.vercel/
+.wrangler/
+*.tgz

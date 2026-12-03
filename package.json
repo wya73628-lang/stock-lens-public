@@ -1,0 +1,14 @@
+{
+  "name": "stock-lens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node scripts/local.mjs",
+    "api": "node scripts/local.mjs api",
+    "web": "node scripts/local.mjs web",
+    "build": "node scripts/build.mjs",
+    "test": "node --test"
+  }
+}
